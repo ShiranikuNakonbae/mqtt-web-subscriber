@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>MQTT Telemetry Dashboard</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <script src="https://unpkg.com/mqtt@5.10.3/dist/mqtt.min.js"></script>
+        <style>
+            @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+            body {
+                font-family: "Inter", sans-serif;
+            }
+            .mono {
+                font-family: "JetBrains Mono", monospace;
+            }
+            .pulse-dot {
+                animation: pulse 2s infinite;
+            }
+            @keyframes pulse {
+                0%,
+                100% {
+                    opacity: 1;
+                }
+                50% {
+                    opacity: 0.4;
+                }
+            }
+            .fade-in {
+                animation: fadeIn 0.3s ease-in;
+            }
+            @keyframes fadeIn {
+                from {
+                    opacity: 0;
+                    transform: translateY(8px);
+                }
+                to {
+                    opacity: 1;
+                    transform: translateY(0);
+                }
+            }
+            .scrollbar-thin::-webkit-scrollbar {
+                width: 6px;
+            }
+            .scrollbar-thin::-webkit-scrollbar-track {
+                background: transparent;
+            }
+            .scrollbar-thin::-webkit-scrollbar-thumb {
+                background: #4b5563;
+                border-radius: 3px;
+            }
+        </style>
+    </head>
+    <body class="bg-gray-950 text-gray-100 min-h-screen">
+        <!-- Header -->
+        <header
+            class="border-b border-gray-800 bg-gray-900/50 backdrop-blur sticky top-0 z-10"
+        >
+            <div
+                class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between"
+            >
+                <div class="flex items-center gap-3">
+                    <div
+                        class="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center"
+                    >
+                        <svg
+                            class="w-5 h-5 text-emerald-400"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                        >
+                            <path
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.858 15.355-5.858 21.213 0"
+                            />
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-semibold">MQTT Telemetry</h1>
+                        <p class="text-xs text-gray-500">
+                            IoT Device Dashboard
+                        </p>
+                    </div>
+                </div>
+                <div
+                    id="statusBadge"
+                    class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-800 text-sm"
+                >
+                    <span class="w-2 h-2 rounded-full bg-gray-500"></span>
+                    <span id="statusText" class="text-gray-400"
+                        >Disconnected</span
+                    >
+                </div>
+            </div>
+        </header>
+
+        <main
+            class="max-w-7xl mx-auto px-4 py-6 flex flex-col lg:flex-row gap-6"
+        >
+            <!-- Sidebar: Configuration -->
+            <aside class="lg:w-80 shrink-0">
+                <div
+                    class="bg-gray-900 rounded-xl border border-gray-800 p-5 sticky top-20"
+                >
+                    <h2
+                        class="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-4"
+                    >
+                        Broker Configuration
+                    </h2>
+
+                    <!-- Mode toggle -->
+                    <div class="mb-4">
+                        <label class="block text-xs text-gray-500 mb-2"
+                            >Connection Mode</label
+                        >
+                        <div class="flex rounded-lg bg-gray-800 p-0.5">
+                            <button
+                                id="modeRelay"
+                                onclick="setMode('relay')"
+                                class="flex-1 py-1.5 text-xs font-medium rounded-md transition-all duration-200 bg-emerald-600 text-white"
+                            >
+                                🔄 Relay Server
+                            </button>
+                            <button
+                                id="modeDirect"
+                                onclick="setMode('direct')"
+                                class="flex-1 py-1.5 text-xs font-medium rounded-md transition-all duration-200 text-gray-400 hover:text-gray-200"
+                            >
+                                ⚡ Direct MQTT
+                            </button>
+                        </div>
+                        <p
+                            id="modeHint"
+                            class="text-[10px] text-gray-500 mt-1.5 leading-relaxed"
+                        >
+                            Relay: browser → local server → MQTT broker (works
+                            with any TCP broker)
+                        </p>
+                    </div>
+
+                    <div class="space-y-3">
+                        <!-- Relay Server URL (only in relay mode) -->
+                        <div id="relayUrlGroup">
+                            <label class="block text-xs text-gray-500 mb-1"
+                                >Relay Server URL</label
+                            >
+                            <input
+                                id="relayUrl"
+                                type="text"
+                                value="ws://localhost:3000"
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm mono focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
+                                placeholder="ws://localhost:3000"
+                            />
+                        </div>
+
+                        <!-- Broker URL -->
+                        <div id="brokerUrlGroup">
+                            <label class="block text-xs text-gray-500 mb-1"
+                                >Broker URL</label
+                            >
+                            <input
+                                id="brokerUrl"
+                                type="text"
+                                value="mqtt://192.168.68.106:1885"
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm mono focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
+                                placeholder="mqtt://192.168.68.106:1885"
+                            />
+                        </div>
+
+                        <!-- Username -->
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1"
+                                >Username</label
+                            >
+                            <input
+                                id="username"
+                                type="text"
+                                value=""
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
+                                placeholder="Optional"
+                            />
+                        </div>
+
+                        <!-- Password -->
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1"
+                                >Password</label
+                            >
+                            <input
+                                id="password"
+                                type="password"
+                                value=""
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
+                                placeholder="Optional"
+                            />
+                        </div>
+
+                        <!-- Topic -->
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1"
+                                >Topic Pattern</label
+                            >
+                            <input
+                                id="topic"
+                                type="text"
+                                value="/iot/esp32/+/telemetry"
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm mono focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
+                                placeholder="/iot/esp32/+/telemetry"
+                            />
+                            <p class="text-[10px] text-gray-600 mt-1">
+                                Use <code class="mono">+</code> single-level,
+                                <code class="mono">#</code> multi-level wildcard
+                            </p>
+                        </div>
+
+                        <!-- Client ID -->
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1"
+                                >Client ID</label
+                            >
+                            <input
+                                id="clientId"
+                                type="text"
+                                value=""
+                                class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm mono focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
+                                placeholder="Auto-generated"
+                            />
+                        </div>
+                    </div>
+
+                    <!-- Buttons -->
+                    <div class="mt-5 space-y-2">
+                        <button
+                            id="connectBtn"
+                            class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2"
+                        >
+                            <svg
+                                class="w-4 h-4"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    stroke-width="2"
+                                    d="M13 10V3L4 14h7v7l9-11h-7z"
+                                />
+                            </svg>
+                            Connect
+                        </button>
+                        <button
+                            id="disconnectBtn"
+                            class="w-full py-2.5 bg-red-600/20 hover:bg-red-600/30 text-red-400 font-medium rounded-lg border border-red-600/30 transition-all duration-200 active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                            disabled
+                        >
+                            <svg
+                                class="w-4 h-4"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    stroke-width="2"
+                                    d="M18.364 5.636a9 9 0 010 12.728M5.636 18.364a9 9 0 010-12.728M12 8v4m0 4h.01"
+                                />
+                            </svg>
+                            Disconnect
+                        </button>
+                    </div>
+
+                    <!-- Stats -->
+                    <div
+                        id="statsSection"
+                        class="mt-5 pt-5 border-t border-gray-800 hidden"
+                    >
+                        <h3
+                            class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3"
+                        >
+                            Connection Stats
+                        </h3>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="bg-gray-800/50 rounded-lg p-3">
+                                <div
+                                    class="text-[10px] text-gray-500 uppercase"
+                                >
+                                    Devices
+                                </div>
+                                <div
+                                    id="deviceCount"
+                                    class="text-lg font-semibold text-emerald-400"
+                                >
+                                    0
+                                </div>
+                            </div>
+                            <div class="bg-gray-800/50 rounded-lg p-3">
+                                <div
+                                    class="text-[10px] text-gray-500 uppercase"
+                                >
+                                    Messages
+                                </div>
+                                <div
+                                    id="msgCount"
+                                    class="text-lg font-semibold text-emerald-400 mono"
+                                >
+                                    0
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Main: Device Cards -->
+            <section class="flex-1 min-w-0">
+                <div
+                    id="emptyState"
+                    class="flex flex-col items-center justify-center py-24 text-gray-600"
+                >
+                    <svg
+                        class="w-16 h-16 mb-4 opacity-30"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                    >
+                        <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="1.5"
+                            d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.858 15.355-5.858 21.213 0"
+                        />
+                    </svg>
+                    <p class="text-lg font-medium">No devices connected</p>
+                    <p class="text-sm mt-1">
+                        Configure your broker and click Connect
+                    </p>
+                </div>
+                <div
+                    id="deviceGrid"
+                    class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 hidden"
+                ></div>
+
+                <!-- Log -->
+                <div class="mt-6">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3
+                            class="text-xs font-semibold text-gray-500 uppercase tracking-wider"
+                        >
+                            Event Log
+                        </h3>
+                        <button
+                            onclick="clearLogs()"
+                            class="text-xs text-gray-600 hover:text-gray-400 transition"
+                        >
+                            Clear
+                        </button>
+                    </div>
+                    <div
+                        id="logContainer"
+                        class="bg-gray-900 rounded-xl border border-gray-800 p-3 max-h-48 overflow-y-auto scrollbar-thin space-y-1"
+                    >
+                        <p class="text-xs text-gray-600">
+                            Waiting for events...
+                        </p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <script>
+            // ─── State ───────────────────────────────────────────────────────────
+            let client = null; // mqtt.js client (direct) or WebSocket (relay)
+            let connectionMode = "relay";
+            const devices = new Map();
+            let messageCount = 0;
+
+            // ─── DOM refs ──────────────────────────────────────────────────────
+            const $ = (id) => document.getElementById(id);
+            const $modeRelay = $("modeRelay");
+            const $modeDirect = $("modeDirect");
+            const $modeHint = $("modeHint");
+            const $relayUrlGroup = $("relayUrlGroup");
+            const $brokerUrlGroup = $("brokerUrlGroup");
+            const $relayUrl = $("relayUrl");
+            const $brokerUrl = $("brokerUrl");
+            const $username = $("username");
+            const $password = $("password");
+            const $topic = $("topic");
+            const $clientId = $("clientId");
+            const $connectBtn = $("connectBtn");
+            const $disconnect = $("disconnectBtn");
+            const $statusDot = document.querySelector(
+                "#statusBadge span:first-child",
+            );
+            const $statusText = $("statusText");
+            const $statusBadge = $("statusBadge");
+            const $emptyState = $("emptyState");
+            const $deviceGrid = $("deviceGrid");
+            const $statsSection = $("statsSection");
+            const $deviceCount = $("deviceCount");
+            const $msgCount = $("msgCount");
+            const $logContainer = $("logContainer");
+
+            // ─── Mode switching ─────────────────────────────────────────────────────────
+            function setMode(mode) {
+                connectionMode = mode;
+                if (mode === "relay") {
+                    $modeRelay.className =
+                        "flex-1 py-1.5 text-xs font-medium rounded-md transition-all duration-200 bg-emerald-600 text-white";
+                    $modeDirect.className =
+                        "flex-1 py-1.5 text-xs font-medium rounded-md transition-all duration-200 text-gray-400 hover:text-gray-200";
+                    $relayUrlGroup.classList.remove("hidden");
+                    $brokerUrlGroup.querySelector("label").textContent =
+                        "Broker URL (TCP ok)";
+                    $modeHint.innerHTML =
+                        'Relay: browser → local server → MQTT broker <span class="text-emerald-400">(works with any TCP broker)</span>';
+                } else {
+                    $modeRelay.className =
+                        "flex-1 py-1.5 text-xs font-medium rounded-md transition-all duration-200 text-gray-400 hover:text-gray-200";
+                    $modeDirect.className =
+                        "flex-1 py-1.5 text-xs font-medium rounded-md transition-all duration-200 bg-emerald-600 text-white";
+                    $relayUrlGroup.classList.add("hidden");
+                    $brokerUrlGroup.querySelector("label").textContent =
+                        "Broker URL (WebSocket)";
+                    $modeHint.innerHTML =
+                        'Direct: browser → MQTT broker <span class="text-amber-400">(requires WebSocket on broker)</span>';
+                }
+            }
+
+            // ─── Helpers ────────────────────────────────────────────────────────────────
+            function log(msg, level = "info") {
+                const now = new Date().toLocaleTimeString();
+                const colors = {
+                    info: "text-gray-400",
+                    success: "text-emerald-400",
+                    warn: "text-yellow-400",
+                    error: "text-red-400",
+                };
+                const el = document.createElement("p");
+                el.className = `text-xs mono ${colors[level] || colors.info} fade-in`;
+                el.textContent = `[${now}] ${msg}`;
+                $logContainer.prepend(el);
+                while ($logContainer.children.length > 100)
+                    $logContainer.lastChild.remove();
+            }
+
+            function setStatus(state) {
+                const states = {
+                    connected: {
+                        dot: "bg-emerald-400 pulse-dot",
+                        text: "Connected",
+                        badge: "bg-emerald-500/10 border border-emerald-500/30",
+                    },
+                    connecting: {
+                        dot: "bg-yellow-400 pulse-dot",
+                        text: "Connecting…",
+                        badge: "bg-yellow-500/10 border border-yellow-500/30",
+                    },
+                    disconnected: {
+                        dot: "bg-gray-500",
+                        text: "Disconnected",
+                        badge: "bg-gray-800",
+                    },
+                    error: {
+                        dot: "bg-red-400",
+                        text: "Error",
+                        badge: "bg-red-500/10 border border-red-500/30",
+                    },
+                    offline: {
+                        dot: "bg-orange-500",
+                        text: "Offline",
+                        badge: "bg-orange-500/10 border border-orange-500/30",
+                    },
+                };
+                const s = states[state] || states.disconnected;
+                $statusDot.className = `w-2 h-2 rounded-full ${s.dot}`;
+                $statusText.textContent = s.text;
+                $statusBadge.className = `flex items-center gap-2 px-3 py-1.5 rounded-full text-sm ${s.badge}`;
+                $connectBtn.disabled =
+                    state === "connected" || state === "connecting";
+                $disconnect.disabled = state !== "connected";
+            }
+
+            function formatTopic(topic) {
+                const parts = topic.split("/");
+                return parts[3] || topic;
+            }
+
+            function getProximityColor(p) {
+                return (
+                    {
+                        near: "text-amber-400",
+                        mid: "text-yellow-400",
+                        far: "text-blue-400",
+                    }[p] || "text-gray-400"
+                );
+            }
+
+            function getRSSIColor(rssi) {
+                if (rssi >= -60) return "text-emerald-400";
+                if (rssi >= -80) return "text-yellow-400";
+                return "text-red-400";
+            }
+
+            function getBatteryIcon(level) {
+                if (level >= 80)
+                    return `<svg class="w-3.5 h-3.5 text-emerald-400" fill="currentColor" viewBox="0 0 24 24"><path d="M17 6H5a2 2 0 00-2 2v8a2 2 0 002 2h12a2 2 0 002-2V8a2 2 0 00-2-2z"/><rect x="7" y="9" width="10" height="6" rx="1" fill="#064e3b"/></svg>`;
+                if (level >= 40)
+                    return `<svg class="w-3.5 h-3.5 text-yellow-400" fill="currentColor" viewBox="0 0 24 24"><path d="M17 6H5a2 2 0 00-2 2v8a2 2 0 002 2h12a2 2 0 002-2V8a2 2 0 00-2-2z"/><rect x="10" y="9" width="7" height="6" rx="1" fill="#713f12"/></svg>`;
+                return `<svg class="w-3.5 h-3.5 text-red-400" fill="currentColor" viewBox="0 0 24 24"><path d="M17 6H5a2 2 0 00-2 2v8a2 2 0 002 2h12a2 2 0 002-2V8a2 2 0 00-2-2z"/><rect x="14" y="9" width="3" height="6" rx="0.5" fill="#7f1d1d"/></svg>`;
+            }
+
+            function processPayload(topic, raw) {
+                messageCount++;
+                $msgCount.textContent = messageCount;
+                try {
+                    const msg = JSON.parse(raw);
+                    const data = msg.data || msg;
+                    const mac = data.mac || formatTopic(topic);
+                    // null = field not present in payload → tile hidden
+                    const d = {
+                        mac,
+                        temperature:
+                            data.temperature !== undefined
+                                ? data.temperature
+                                : null,
+                        humidity:
+                            data.humidity !== undefined ? data.humidity : null,
+                        battery:
+                            data.battery !== undefined ? data.battery : null,
+                        rssi: data.rssi !== undefined ? data.rssi : null,
+                        proximity:
+                            data.proximity !== undefined
+                                ? data.proximity
+                                : null,
+                        ts: msg.ts || new Date().toISOString(),
+                    };
+                    devices.set(mac, d);
+                    upsertDevice(mac, d);
+                } catch {
+                    log(`Raw [${topic}]: ${raw.slice(0, 80)}`, "warn");
+                }
+            }
+
+            // ─── Targeted DOM updates (no innerHTML wipe — cards stay steady) ──
+            function cardId(mac) {
+                return "card-" + mac.replace(/[^a-zA-Z0-9]/g, "_");
+            }
+
+            // Show/hide a tile by its wrapper class
+            function setTile(el, suffix, visible) {
+                const tile = el.querySelector(".tile-" + suffix);
+                if (tile) tile.classList.toggle("hidden", !visible);
+            }
+
+            function createDeviceCard(mac, d) {
+                const el = document.createElement("div");
+                el.id = cardId(mac);
+                el.className =
+                    "bg-gray-900 rounded-xl border border-gray-800 p-5 fade-in hover:border-gray-700 transition-colors";
+                el.innerHTML = `<div class="flex items-center justify-between mb-4">
+                        <div>
+                            <div class="text-xs text-gray-500 uppercase tracking-wider font-medium">Device</div>
+                            <div class="text-sm font-semibold mono text-gray-200">${mac}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 px-2 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-dot"></span>
+                            <span class="text-[10px] text-emerald-400 font-medium uppercase">Live</span>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="tile-temp bg-gray-800/50 rounded-lg p-2.5 hidden">
+                            <div class="text-[10px] text-gray-500 uppercase">Temperature</div>
+                            <div class="metric-temp text-lg font-semibold"></div>
+                        </div>
+                        <div class="tile-hum bg-gray-800/50 rounded-lg p-2.5 hidden">
+                            <div class="text-[10px] text-gray-500 uppercase">Humidity</div>
+                            <div class="metric-hum text-lg font-semibold"></div>
+                        </div>
+                        <div class="tile-bat bg-gray-800/50 rounded-lg p-2.5 hidden">
+                            <div class="text-[10px] text-gray-500 uppercase flex items-center gap-1">Battery <span class="metric-bat-icon"></span></div>
+                            <div class="metric-bat text-lg font-semibold"></div>
+                        </div>
+                        <div class="tile-rssi bg-gray-800/50 rounded-lg p-2.5 hidden">
+                            <div class="text-[10px] text-gray-500 uppercase">RSSI</div>
+                            <div class="metric-rssi text-lg font-semibold mono"></div>
+                        </div>
+                    </div>
+                    <div class="tile-prox mt-3 flex items-center justify-between text-[10px] text-gray-500 hidden">
+                        <span class="metric-prox flex items-center gap-1">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/></svg>
+                            <span class="metric-prox-label"></span>
+                        </span>
+                        <span class="metric-ts mono"></span>
+                    </div>`;
+                $deviceGrid.appendChild(el);
+                return el;
+            }
+
+            function updateDeviceCard(mac, d) {
+                const el = document.getElementById(cardId(mac));
+                if (!el) return;
+
+                // Temperature
+                if (d.temperature !== null) {
+                    setTile(el, "temp", true);
+                    const tmp = el.querySelector(".metric-temp");
+                    tmp.className =
+                        "metric-temp text-lg font-semibold " +
+                        (d.temperature > 30 ? "text-red-400" : "text-cyan-400");
+                    tmp.innerHTML =
+                        d.temperature.toFixed(1) +
+                        '<span class="text-sm">°C</span>';
+                } else {
+                    setTile(el, "temp", false);
+                }
+
+                // Humidity
+                if (d.humidity !== null) {
+                    setTile(el, "hum", true);
+                    const hum = el.querySelector(".metric-hum");
+                    hum.innerHTML =
+                        d.humidity.toFixed(1) +
+                        '<span class="text-sm">%</span>';
+                } else {
+                    setTile(el, "hum", false);
+                }
+
+                // Battery
+                if (d.battery !== null) {
+                    setTile(el, "bat", true);
+                    const bat = el.querySelector(".metric-bat");
+                    const batClr =
+                        d.battery > 60
+                            ? "text-emerald-400"
+                            : d.battery > 30
+                              ? "text-yellow-400"
+                              : "text-red-400";
+                    bat.className =
+                        "metric-bat text-lg font-semibold " + batClr;
+                    bat.innerHTML =
+                        d.battery + '<span class="text-sm">%</span>';
+                    const batIcon = el.querySelector(".metric-bat-icon");
+                    batIcon.innerHTML = getBatteryIcon(d.battery);
+                } else {
+                    setTile(el, "bat", false);
+                }
+
+                // RSSI
+                if (d.rssi !== null) {
+                    setTile(el, "rssi", true);
+                    const rssi = el.querySelector(".metric-rssi");
+                    rssi.className =
+                        "metric-rssi text-lg font-semibold mono " +
+                        getRSSIColor(d.rssi);
+                    rssi.innerHTML =
+                        d.rssi + '<span class="text-xs"> dBm</span>';
+                } else {
+                    setTile(el, "rssi", false);
+                }
+
+                // Proximity
+                if (d.proximity !== null) {
+                    setTile(el, "prox", true);
+                    const prox = el.querySelector(".metric-prox");
+                    prox.className =
+                        "metric-prox flex items-center gap-1 " +
+                        getProximityColor(d.proximity);
+                    const proxLabel = el.querySelector(".metric-prox-label");
+                    proxLabel.textContent =
+                        d.proximity.charAt(0).toUpperCase() +
+                        d.proximity.slice(1);
+                } else {
+                    setTile(el, "prox", false);
+                }
+
+                // Timestamp — always shown
+                const ts = el.querySelector(".metric-ts");
+                ts.textContent = new Date(d.ts).toLocaleTimeString();
+            }
+
+            function upsertDevice(mac, d) {
+                const exists = document.getElementById(cardId(mac));
+                if (!exists) {
+                    createDeviceCard(mac, d);
+                    $emptyState.classList.add("hidden");
+                    $deviceGrid.classList.remove("hidden");
+                } else {
+                    updateDeviceCard(mac, d);
+                }
+                $deviceCount.textContent = devices.size;
+            }
+
+            // ─── DIRECT MODE (mqtt.js browser client) ───────────────────────────────────
+            function connectDirect() {
+                let url = $brokerUrl.value.trim();
+                if (!url) {
+                    log("Please enter a broker URL", "warn");
+                    return;
+                }
+                if (!url.startsWith("ws://") && !url.startsWith("wss://"))
+                    url = "ws://" + url.replace(/^mqtt:\/\//, "");
+
+                setStatus("connecting");
+                log(`[Direct] Connecting to ${url}...`, "info");
+
+                const opts = {
+                    clean: true,
+                    connectTimeout: 5000,
+                    reconnectPeriod: 0,
+                    clientId:
+                        $clientId.value.trim() ||
+                        "dash_" + Math.random().toString(16).slice(2, 10),
+                };
+                if ($username.value.trim())
+                    opts.username = $username.value.trim();
+                if ($password.value.trim())
+                    opts.password = $password.value.trim();
+
+                try {
+                    client = mqtt.connect(url, opts);
+                } catch (e) {
+                    log(`Error: ${e.message}`, "error");
+                    setStatus("error");
+                    return;
+                }
+
+                client.on("connect", () => {
+                    log("Connected to broker", "success");
+                    setStatus("connected");
+                    $statsSection.classList.remove("hidden");
+                    const t = $topic.value.trim() || "#";
+                    client.subscribe(t, { qos: 1 }, (err) => {
+                        err
+                            ? log(`Subscribe error: ${err.message}`, "error")
+                            : log(`Subscribed: ${t}`, "success");
+                    });
+                });
+
+                client.on("message", (topic, payload) =>
+                    processPayload(topic, payload.toString()),
+                );
+                client.on("error", (err) => {
+                    log(`Error: ${err.message}`, "error");
+                    setStatus("error");
+                });
+                client.on("close", () => {
+                    log("Disconnected", "warn");
+                    setStatus("disconnected");
+                });
+                client.on("reconnect", () => {
+                    log("Reconnecting...", "info");
+                    setStatus("connecting");
+                });
+                client.on("offline", () => log("Client offline", "warn"));
+            }
+
+            function disconnectDirect() {
+                if (client) {
+                    // suppress close/offline events during intentional disconnect
+                    client.removeAllListeners("close");
+                    client.removeAllListeners("offline");
+                    client.removeAllListeners("reconnect");
+                    client.end(true, () => {
+                        log("Disconnected", "info");
+                        client = null;
+                        setStatus("disconnected");
+                    });
+                }
+            }
+
+            // ─── RELAY MODE (WebSocket to Node.js server) ───────────────────────────────
+            function connectRelay() {
+                const relayUrl = $relayUrl.value.trim();
+                if (!relayUrl) {
+                    log("Please enter a relay server URL", "warn");
+                    return;
+                }
+
+                setStatus("connecting");
+                log(`[Relay] Connecting to server ${relayUrl}...`, "info");
+
+                try {
+                    client = new WebSocket(relayUrl);
+                } catch (e) {
+                    log(`WebSocket error: ${e.message}`, "error");
+                    setStatus("error");
+                    return;
+                }
+
+                client.onopen = () => {
+                    log("Connected to relay server", "success");
+                    // Tell server to connect to the MQTT broker
+                    client.send(
+                        JSON.stringify({
+                            type: "connect",
+                            url:
+                                $brokerUrl.value.trim() ||
+                                "mqtt://localhost:1883",
+                            username: $username.value.trim(),
+                            password: $password.value.trim(),
+                            topic: $topic.value.trim() || "#",
+                            clientId: $clientId.value.trim() || undefined,
+                        }),
+                    );
+                };
+
+                client.onmessage = (e) => {
+                    try {
+                        const msg = JSON.parse(e.data);
+                        switch (msg.type) {
+                            case "status":
+                                if (msg.status === "connected") {
+                                    setStatus("connected");
+                                    $statsSection.classList.remove("hidden");
+                                } else if (msg.status === "disconnected")
+                                    setStatus("disconnected");
+                                else if (msg.status === "connecting")
+                                    setStatus("connecting");
+                                else if (msg.status === "offline")
+                                    setStatus("offline");
+                                log(
+                                    `MQTT ${msg.status}`,
+                                    msg.status === "connected"
+                                        ? "success"
+                                        : "warn",
+                                );
+                                break;
+                            case "subscribed":
+                                log(`Subscribed: ${msg.topic}`, "success");
+                                break;
+                            case "message":
+                                processPayload(msg.topic, msg.payload);
+                                break;
+                            case "error":
+                                log(`Error: ${msg.message}`, "error");
+                                setStatus("error");
+                                break;
+                        }
+                    } catch {}
+                };
+
+                client.onerror = () => {
+                    log("Relay server connection error", "error");
+                    setStatus("error");
+                };
+                client.onclose = (ev) => {
+                    // Only log if not a clean closure (we initiated it)
+                    if (ev.code !== 1000 && ev.code !== 1005) {
+                        log(`Relay server closed (code: ${ev.code})`, "warn");
+                    }
+                    setStatus("disconnected");
+                    client = null;
+                };
+            }
+
+            function disconnectRelay() {
+                if (client && client.readyState === WebSocket.OPEN) {
+                    client.send(JSON.stringify({ type: "disconnect" }));
+                }
+                if (client) {
+                    client.close();
+                    client = null;
+                }
+                setStatus("disconnected");
+            }
+
+            // ─── Unified connect / disconnect ───────────────────────────────────────────
+            function connect() {
+                if (connectionMode === "relay") connectRelay();
+                else connectDirect();
+            }
+
+            function disconnect() {
+                if (connectionMode === "relay") disconnectRelay();
+                else disconnectDirect();
+            }
+
+            function clearLogs() {
+                $logContainer.innerHTML =
+                    '<p class="text-xs text-gray-600">Log cleared</p>';
+            }
+
+            // ─── Event listeners ────────────────────────────────────────────────────────
+            $connectBtn.addEventListener("click", connect);
+            $disconnect.addEventListener("click", disconnect);
+            document.querySelectorAll("input").forEach((el) =>
+                el.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter") connect();
+                }),
+            );
+
+            // ─── Init ───────────────────────────────────────────────────────────────────
+            setMode("relay");
+            log("Dashboard ready. Default: Relay mode. Press Connect.", "info");
+        </script>
+    </body>
+</html>

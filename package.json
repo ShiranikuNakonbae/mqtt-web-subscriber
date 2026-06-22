@@ -1,0 +1,14 @@
+{
+  "name": "mqtt-telemetry-dashboard",
+  "version": "1.0.0",
+  "description": "Lightweight MQTT telemetry dashboard with relay server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "mqtt": "^5.10.3",
+    "ws": "^8.18.0"
+  }
+}
