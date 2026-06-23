@@ -10,10 +10,10 @@ A lightweight, zero-build web dashboard for monitoring IoT device telemetry over
 ## Architecture
 
 ```
-┌──────────────┐     WebSocket      ┌──────────────┐     MQTT / TCP     ┌──────────────────┐
-│   Browser    │ ◄──────────────► │  Relay Server │ ◄──────────────► │  MQTT Broker     │
-│  (index.html)│    ws://loc...    │  (server.js)  │  mqtt://bro...   │  e.g. Mosquitto  │
-└──────────────┘                   └──────────────┘                   └──────────────────┘
+┌──────────────┐     WebSocket    ┌──────────────┐     MQTT / TCP     ┌──────────────────┐
+│   Browser    │ ◄──────────────► │  Relay Server│ ◄──────────────►   │ MQTT Broker      │
+│  (index.html)│                  │  (server.js) │                    │  e.g. Mosquitto  │
+└──────────────┘                  └──────────────┘                    └──────────────────┘
 ```
 
 The dashboard supports **two connection modes**, toggleable in the UI:
@@ -76,10 +76,10 @@ npm start
 
 ```
   ╔══════════════════════════════════════════╗
-  ║   MQTT Telemetry Dashboard Server       ║
+  ║   MQTT Telemetry Dashboard Server        ║
   ╠══════════════════════════════════════════╣
-  ║  HTTP:   http://localhost:3000          ║
-  ║  WS:     ws://localhost:3000            ║
+  ║  HTTP:   http://localhost:3000           ║
+  ║  WS:     ws://localhost:3000             ║
   ╚══════════════════════════════════════════╝
 ```
 
@@ -187,10 +187,6 @@ Then restart Mosquitto. The dashboard can now use direct mode with `ws://your-br
 | Server | Node.js built-in `http` | Zero extra HTTP deps |
 | WebSocket | `ws` (8.x) | Lightweight WS server |
 | MQTT (server) | `mqtt` (5.x) | TCP MQTT client for Node |
-| **Total deps** | **2** | |
+
 
 ---
-
-## License
-
-MIT
